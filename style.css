@@ -77,6 +77,7 @@ h2 {display:block;font-size:16px;line-height:20px;font-weight:bold;margin:0;text
 .cardTitle:focus {background-color:#1a1e22;outline:1px solid var(--accent);}
 .cardTitle div {font-size:inherit;}
 .cardDescription {display:none;font-family:monospace;line-height:16px;min-height:130px;width:100%;padding:4px;color:var(--text);background:#343a3f;overflow-y:auto;border:1px solid #21272c;overflow-wrap:break-word;box-sizing:border-box;white-space:pre-wrap;}
+.cardDescription::after {content:"\200B";}
 .dates {float:right;color:#888;font-size:12px;}
 #cdate, #mdate {font-size:inherit;}
 .saveDescriptionBtns {display:none;}

@@ -131,7 +131,11 @@ function newBoard() {
   if(!bname) return;
 
   var imgurl = newbgimgurl.value.trim();
-  if(imgurl && !URL.canParse(imgurl)) {alert('Invalid URL'); return;}
+  if(imgurl) {
+    if(!URL.canParse(imgurl)) {alert('Invalid URL'); return;}
+    imgurl = new URL(imgurl).href;
+    if(imgurl.length > 1023) {alert('URL Too long. 1023 max'); return;}
+  }
 
   var xhttp = new XMLHttpRequest();
   xhttp.onloadend = function() {
@@ -389,7 +393,8 @@ function closeCard() {
       setTimeout(closeCard, 100);
       return;
     }
-    saveCard();
+    if(saveCard())
+      return;
   }
   route('home');
 }
@@ -437,12 +442,21 @@ function viewCard(cardID) {
 
 //SAVE CARD DETAILS
 function saveCard() {
-  if(!activeCard) return;
+  if(!activeCard) return 0;
   var card = document.getElementById(activeCard.id);
   var title = cardTitle.innerText.trim();
   if(!title) { //revert empty title
     cardTitle.textContent = activeCard.title;
-    return;
+    return 0;
+  }
+  if(title.length > 255) {
+    alert("Title too long. Max 255 characters\nCurrent length: " + title.length);
+    return 1;
+  }
+  var descBytes = new TextEncoder().encode(cardDescTA.value).length;
+  if(descBytes > 65535) {
+    alert("Description too long. Max 65535 bytes\nCurrent size: " + descBytes);
+    return 1;
   }
 
   var xhttp = new XMLHttpRequest();
@@ -459,7 +473,7 @@ function saveCard() {
   if(activeCard.title != title || (activeCard.description || '') != cardDescTA.value) { //title or descrption changed
     if(activeCard.id === 'new') { //retry save until new card id has resolved. skip if no change made
       setTimeout(saveCard, 100);
-      return;
+      return 0;
     }
     xhttp.open('POST', 'api.php?api=saveCard&bid=' + boardID + '&listid=' + activeCard.list + '&cardid=' + activeCard.id + '&title=' + encodeURIComponent(title), true);
     xhttp.send(cardDescTA.value);
@@ -467,6 +481,7 @@ function saveCard() {
     if(cardDescTA.value) card.classList.add('hasDescription');
     else card.classList.remove('hasDescription');
   }
+  return 0;
 }
 
 
@@ -500,6 +515,7 @@ function cancelCard() {
 //PARSE DESCRIPTION
 function parseDescription() {
   var parsedDesc = cardDescTA.value.replaceAll('<', '&lt;'); //html -> text
+  var parsedDesc = cardDescTA.value.replaceAll('"', '&quot;');
 
   var linkRegex = /(?<markdown>(?<!!)\[(?<label>[^\]]+)\]\((?<mdUrl>https?:\/\/[^\s)]+)\))|(?<rawUrl>https?:\/\/[^\s<>"'()[\]]+)/g;
   parsedDesc = parsedDesc.replace(linkRegex, (...args) => {

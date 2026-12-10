@@ -1,14 +1,15 @@
 <?php
-if(empty($_REQUEST['api'])) {
+if(empty($_GET['api'])) {
   http_response_code(400);
   exit();
 }
 $scon = new mysqli('localhost', 'telloruser', 'tellorpasswd', 'tellordb');
 $scon->set_charset('utf8mb4');
+mysqli_report(MYSQLI_REPORT_OFF);
 header("content-type: application/json");
 header("cache-control: no-store");
 
-switch ($_REQUEST['api']) {
+switch ($_GET['api']) {
   case 'getBoards': getBoards(); break;
   case 'getBoard': getBoard(); break;
   case 'newBoard': newBoard(); break;
@@ -46,7 +47,7 @@ function getBoards() { //Get Boards
 
 function getCard() { //Get Card
   global $scon;
-  $res = $scon->query('SELECT date_format(cdate,"%e %b %Y") AS cdate,date_format(mdate,"%e %b %Y") AS mdate,description FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['cardid'].'" LIMIT 1');
+  $res = $scon->query('SELECT date_format(cdate,"%e %b %Y") AS cdate,date_format(mdate,"%e %b %Y") AS mdate,description FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
   if(!empty($res) && mysqli_num_rows($res) === 1) {
     $row = mysqli_fetch_assoc($res);
     echo json_encode($row);
@@ -57,13 +58,13 @@ function getCard() { //Get Card
 
 function getBoard() { //Get Board (lists + cards)
   global $scon;
-  $res = $scon->query('SELECT 1 FROM boards WHERE id="'.$_REQUEST['bid'].'"');
+  $res = $scon->query('SELECT 1 FROM boards WHERE id="'.$_GET['bid'].'"');
   if(!$res || !mysqli_num_rows($res)) {
     http_response_code(404);
     return;
   }
-  $resL = $scon->query('SELECT id,ordr,name,0 as "start",0 as "end" FROM lists WHERE board="'.$_REQUEST['bid'].'" ORDER BY ordr asc');
-  $resC = $scon->query('SELECT list,id,parent,title,tags,color,IF(description IS NULL,null,1) AS description FROM cards WHERE board="'.$_REQUEST['bid'].'"');
+  $resL = $scon->query('SELECT id,ordr,name,0 as "start",0 as "end" FROM lists WHERE board="'.$_GET['bid'].'" ORDER BY ordr asc');
+  $resC = $scon->query('SELECT list,id,parent,title,tags,color,IF(description IS NULL,null,1) AS description FROM cards WHERE board="'.$_GET['bid'].'"');
   $rowsL = mysqli_fetch_all($resL, MYSQLI_ASSOC);
   $rowsC = mysqli_fetch_all($resC, MYSQLI_ASSOC);
   $res = new stdClass();
@@ -76,28 +77,26 @@ function getBoard() { //Get Board (lists + cards)
 function newBoard() { //New Board
   global $scon;
   $bid = idGen32();
-  $bgimg = $_REQUEST['imgurl'] ?: null;
+  $bgimg = $_GET['imgurl'] ?: null;
 
   $sq = $scon->prepare('INSERT INTO boards(id,name,bgimg) VALUES(?,?,?)');
-  $sq->bind_param('sss', $bid, $_REQUEST['name'], $bgimg);
-  $sq->execute();
+  $sq->bind_param('sss', $bid, $_GET['name'], $bgimg);
+  $err = $sq->execute();
   $sq->close();
 
-  if($sq) echo $bid;
+  if($err) echo $bid;
   else http_response_code(500);
 }
 
 
 function editBoard() { //Edit Board
   global $scon;
-  $name = $_REQUEST['name'];
-
   $sq = $scon->prepare('UPDATE boards SET name=?,bgimg=? WHERE id=?');
-  $sq->bind_param('sss', $name, $_REQUEST['imgurl'], $_REQUEST['bid']);
-  $sq->execute();
+  $sq->bind_param('sss', $_GET['name'], $_GET['imgurl'], $_GET['bid']);
+  $err = $sq->execute();
   $sq->close();
 
-  if(!$sq) http_response_code(500);
+  if(!$err) http_response_code(500);
 }
 
 
@@ -105,40 +104,40 @@ function addList() { //Add List
   global $scon;
   $lid = idGen32();
   //idempotency check
-  $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_REQUEST['bid'].'" AND ordr >= '.$_REQUEST['pos'].' LIMIT 1');
+  $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_GET['bid'].'" AND ordr >= '.$_GET['pos'].' LIMIT 1');
   if(mysqli_num_rows($res) !== 0) {http_response_code(409); return;}
 
-  $sq = $scon->prepare('INSERT INTO lists(board,id,ordr,name) VALUES("'.$_REQUEST['bid'].'","'.$lid.'",'.$_REQUEST['pos'].',?)');
-  $sq->bind_param('s', $_REQUEST['name']);
-  $sq->execute();
+  $sq = $scon->prepare('INSERT INTO lists(board,id,ordr,name) VALUES(?,?,?,?)');
+  $sq->bind_param('ssss', $_GET['bid'], $lid, $_GET['pos'], $_GET['name']);
+  $err = $sq->execute();
   $sq->close();
 
-  if($sq) echo $lid;
+  if($err) echo $lid;
   else http_response_code(500);
 }
 
 
 function renameList() { //Rename List
   global $scon;
-  $sq = $scon->prepare('UPDATE lists SET name=? WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['listid'].'" LIMIT 1');
-  $sq->bind_param('s', $_REQUEST['title']);
-  $sq->execute();
+  $sq = $scon->prepare('UPDATE lists SET name=? WHERE board=? AND id=? LIMIT 1');
+  $sq->bind_param('sss', $_GET['title'], $_GET['bid'], $_GET['listid']);
+  $err = $sq->execute();
   $sq->close();
 
-  if(!$sq) http_response_code(500);
+  if(!$err) http_response_code(500);
 }
 
 
 function moveList() { //Move List
   global $scon;
   //idempotency check
-  $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['lid1'].'" AND ordr='.$_REQUEST['ordr1'].' LIMIT 1');
+  $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['lid1'].'" AND ordr='.$_GET['ordr1'].' LIMIT 1');
   if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
-  $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['lid2'].'" AND ordr='.$_REQUEST['ordr2'].' LIMIT 1');
+  $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['lid2'].'" AND ordr='.$_GET['ordr2'].' LIMIT 1');
   if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
 
-  $res = $scon->query('UPDATE lists SET ordr="'.$_REQUEST['ordr2'].'" WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['lid1'].'" LIMIT 1');
-  $res = $scon->query('UPDATE lists SET ordr="'.$_REQUEST['ordr1'].'" WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['lid2'].'" LIMIT 1');
+  $res = $scon->query('UPDATE lists SET ordr="'.$_GET['ordr2'].'" WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['lid1'].'" LIMIT 1');
+  $res = $scon->query('UPDATE lists SET ordr="'.$_GET['ordr1'].'" WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['lid2'].'" LIMIT 1');
   if(!$res)
     http_response_code(500);
 }
@@ -148,29 +147,34 @@ function newCard() { //Add Card
   global $scon;
   $cardid = idGen32();
   //idempotency check
-  if($_REQUEST['pid'] === '0') { //only card in list
-    $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['listid'].'" LIMIT 1');
+  if($_GET['pid'] === '0') { //only card in list
+    $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['listid'].'" LIMIT 1');
     if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
-    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" LIMIT 1');
+    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" LIMIT 1');
     if(mysqli_num_rows($res) !== 0) {http_response_code(409); return;}
   }
   else { 
-    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['pid'].'" LIMIT 1');
+    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['pid'].'" LIMIT 1');
     if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
-    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND parent="'.$_REQUEST['pid'].'" LIMIT 1');
+    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND parent="'.$_GET['pid'].'" LIMIT 1');
     if(mysqli_num_rows($res) !== 0) {http_response_code(409); return;}
   }
-  $res = $scon->query('INSERT INTO cards(board,list,id,parent,title,tags,description) VALUES("'.$_REQUEST['bid'].'","'.$_REQUEST['listid'].'","'.$cardid.'","'.$_REQUEST['pid'].'","'.$_REQUEST['title'].'",null,null)');
-  if($res) echo $cardid;
+
+  $sq = $scon->prepare('INSERT INTO cards(board,list,id,parent,title,tags,description) VALUES(?,?,?,?,?,null,null)');
+  $sq->bind_param('sssss', $_GET['bid'], $_GET['listid'], $cardid, $_GET['pid'], $_GET['title']);
+  $err = $sq->execute();
+  $sq->close();
+
+  if($err) echo $cardid;
   else http_response_code(500);
 }
 
 
 function addTag() { //Add Tag
   global $scon;
-  $color = $_REQUEST['color'];
+  $color = $_GET['color'];
   if(preg_match("/^[a-zA-Z0-9#]{3,7}$/", $color)) {
-    $res = $scon->query('UPDATE cards SET tags=CONCAT_WS(" ", tags, "'.$color.'") WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['cardid'].'" LIMIT 1');
+    $res = $scon->query('UPDATE cards SET tags=CONCAT_WS(" ", tags, "'.$color.'") WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
     if(!$res) http_response_code(500);
   }
   else http_response_code(400);
@@ -182,82 +186,82 @@ function saveCard() { //Save Card
   if($_SERVER['REQUEST_METHOD'] !== 'POST') {http_response_code(400); return;}
   $desc = file_get_contents('php://input') ?: null;
   $sq = $scon->prepare('UPDATE cards SET title=?,description=? WHERE board=? AND list=? AND id=? LIMIT 1');
-  $sq->bind_param('sssss', $_REQUEST['title'], $desc, $_REQUEST['bid'], $_REQUEST['listid'], $_REQUEST['cardid']);
-  $sq->execute();
+  $sq->bind_param('sssss', $_GET['title'], $desc, $_GET['bid'], $_GET['listid'], $_GET['cardid']);
+  $err = $sq->execute();
   $sq->close();
 
-  if(!$sq) http_response_code(500);
+  if(!$err) http_response_code(500);
 }
 
 
 function moveCard() { //Move Card
   global $scon;
-  if($_REQUEST['stid'] === $_REQUEST['dpid'] || $_REQUEST['stid'] === $_REQUEST['dtid']) {
+  if($_GET['stid'] === $_GET['dpid'] || $_GET['stid'] === $_GET['dtid']) {
     http_response_code(400);
     return;
   }
   //idempotency check
   //source
-  $res = $scon->query('SELECT parent FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['slid'].'" AND id="'.$_REQUEST['stid'].'" LIMIT 1');
+  $res = $scon->query('SELECT parent FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['slid'].'" AND id="'.$_GET['stid'].'" LIMIT 1');
   if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
   $parent = mysqli_fetch_array($res)[0];
-  if($parent !== $_REQUEST['spid']) {http_response_code(409); return;}
+  if($parent !== $_GET['spid']) {http_response_code(409); return;}
   //void
-  if($_REQUEST['vtid'] !== '0') { //src not last in list
-    $res = $scon->query('SELECT parent FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['slid'].'" AND id="'.$_REQUEST['vtid'].'" LIMIT 1');
+  if($_GET['vtid'] !== '0') { //src not last in list
+    $res = $scon->query('SELECT parent FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['slid'].'" AND id="'.$_GET['vtid'].'" LIMIT 1');
     if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
     $parent = mysqli_fetch_array($res)[0];
-    if($parent !== $_REQUEST['stid']) {http_response_code(409); return;}
+    if($parent !== $_GET['stid']) {http_response_code(409); return;}
   }
   else { //src is last in list
-    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_REQUEST['bid'].'" AND parent="'.$_REQUEST['stid'].'" LIMIT 1');
+    $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_GET['bid'].'" AND parent="'.$_GET['stid'].'" LIMIT 1');
     if(mysqli_num_rows($res) !== 0) {http_response_code(409); return;}
   }
   //dest
-  if($_REQUEST['dtid'] === '0') { //dest last in list
-    if($_REQUEST['dpid'] !== '0') {
-      $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['dlid'].'" AND id="'.$_REQUEST['dpid'].'" LIMIT 1');
+  if($_GET['dtid'] === '0') { //dest last in list
+    if($_GET['dpid'] !== '0') {
+      $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['dlid'].'" AND id="'.$_GET['dpid'].'" LIMIT 1');
       if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
-      $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['dlid'].'" AND parent="'.$_REQUEST['dpid'].'" LIMIT 1');
+      $res = $scon->query('SELECT 1 FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['dlid'].'" AND parent="'.$_GET['dpid'].'" LIMIT 1');
       if(mysqli_num_rows($res) !== 0) {http_response_code(409); return;}
     }
     else { //dest only in list
-      $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['dlid'].'" LIMIT 1');
+      $res = $scon->query('SELECT 1 FROM lists WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['dlid'].'" LIMIT 1');
       if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
     }
   }
   else { //dest not last in list
-    $res = $scon->query('SELECT parent FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['dlid'].'" AND id="'.$_REQUEST['dtid'].'" LIMIT 1');
+    $res = $scon->query('SELECT parent FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['dlid'].'" AND id="'.$_GET['dtid'].'" LIMIT 1');
     if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
     $parent = mysqli_fetch_array($res)[0];
-    if($parent !== $_REQUEST['dpid']) {http_response_code(409); return;}
+    if($parent !== $_GET['dpid']) {http_response_code(409); return;}
   }
 
   //set src pid to dest pid
-  $scon->query('UPDATE cards SET parent="'.$_REQUEST['dpid'].'",list="'.$_REQUEST['dlid'].'" WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['stid'].'" LIMIT 1');
+  $scon->query('UPDATE cards SET parent="'.$_GET['dpid'].'",list="'.$_GET['dlid'].'" WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['stid'].'" LIMIT 1');
   //set dest pid to src id
-  if($_REQUEST['dtid'] !== '0')
-    $scon->query('UPDATE cards SET parent="'.$_REQUEST['stid'].'" WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['dtid'].'" LIMIT 1');
+  if($_GET['dtid'] !== '0')
+    $scon->query('UPDATE cards SET parent="'.$_GET['stid'].'" WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['dtid'].'" LIMIT 1');
   //set void pid to src pid
-  if($_REQUEST['vtid'] !== '0')
-    $scon->query('UPDATE cards SET parent="'.$_REQUEST['spid'].'" WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['vtid'].'" LIMIT 1');
+  if($_GET['vtid'] !== '0')
+    $scon->query('UPDATE cards SET parent="'.$_GET['spid'].'" WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['vtid'].'" LIMIT 1');
 }
 
 
 function deleteList() { //Delete List
   global $scon;
   if($_SERVER['REQUEST_METHOD'] !== 'PUT') {http_response_code(400); return;}
-  $res = $scon->query('INSERT INTO archive SELECT * FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'"');
-  $res = $scon->query('DELETE FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'"');
-  $res = $scon->query('DELETE FROM lists WHERE board="'.$_REQUEST['bid'].'" AND id="'.$_REQUEST['listid'].'"');
+  $res = $scon->query('INSERT INTO archive SELECT * FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'"');
+  $res = $scon->query('DELETE FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'"');
+  $res = $scon->query('DELETE FROM lists WHERE board="'.$_GET['bid'].'" AND id="'.$_GET['listid'].'"');
   if(!$res) http_response_code(500);
 }
 
 
 function delTag() { //Delete Tag
   global $scon;
-  $color = $_REQUEST['color'];
-  $res = $scon->query('SELECT tags FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['cardid'].'" LIMIT 1');
+  $color = $_GET['color'];
+  $res = $scon->query('SELECT tags FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
   if(empty($res) || mysqli_num_rows($res) !== 1) {
     http_response_code(404);
     return;
@@ -267,24 +271,31 @@ function delTag() { //Delete Tag
   $tag = trim($tag);
   $tag = empty($tag) ? 'null' : '"'.$tag.'"';
 
-  $res = $scon->query('UPDATE cards SET tags='.$tag.' WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['cardid'].'" LIMIT 1');
+  $res = $scon->query('UPDATE cards SET tags='.$tag.' WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
   if(!$res) http_response_code(500);
 }
 
 
 function cardColor() { //Card Color
   global $scon;
-  $color = (empty($_REQUEST['color']) || $_REQUEST['color'] === '#f0f0f0') ? 'null' : '"'.$_REQUEST['color'].'"';
-  $res = $scon->query('UPDATE cards SET color='.$color.' WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['cardid'].'" LIMIT 1');
+  $color = (empty($_GET['color']) || $_GET['color'] === '#f0f0f0') ? 'null' : '"'.$_GET['color'].'"';
+  $res = $scon->query('UPDATE cards SET color='.$color.' WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
   if(!$res) http_response_code(500);
 }
 
 
 function archiveCard() { //Archive Card
   global $scon;
-  $res = $scon->query('INSERT INTO archive SELECT * FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['cardid'].'" LIMIT 1');
-  $res = $scon->query('UPDATE cards SET parent="'.$_REQUEST['pid'].'" WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND parent="'.$_REQUEST['cardid'].'" LIMIT 1');
-  $res = $scon->query('DELETE FROM cards WHERE board="'.$_REQUEST['bid'].'" AND list="'.$_REQUEST['listid'].'" AND id="'.$_REQUEST['cardid'].'" LIMIT 1');
+
+  //idempotency check
+  $res = $scon->query('SELECT parent FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
+  if(mysqli_num_rows($res) !== 1) {http_response_code(409); return;}
+  $parent = mysqli_fetch_array($res)[0];
+  if($parent !== $_GET['pid']) {http_response_code(409); return;}
+
+  $res = $scon->query('INSERT INTO archive SELECT * FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
+  $res = $scon->query('UPDATE cards SET parent="'.$_GET['pid'].'" WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND parent="'.$_GET['cardid'].'" LIMIT 1');
+  $res = $scon->query('DELETE FROM cards WHERE board="'.$_GET['bid'].'" AND list="'.$_GET['listid'].'" AND id="'.$_GET['cardid'].'" LIMIT 1');
   if(!$res)
     http_response_code(500);
 }
@@ -293,24 +304,24 @@ function archiveCard() { //Archive Card
 function deleteBoard() { //Delete Board
   global $scon;
   if($_SERVER['REQUEST_METHOD'] !== 'PUT') {http_response_code(400); return;}
-  $scon->query('INSERT INTO archive SELECT * FROM cards WHERE board="'.$_REQUEST['bid'].'"');
-  $scon->query('DELETE FROM cards WHERE board="'.$_REQUEST['bid'].'"');
-  $scon->query('DELETE FROM lists WHERE board="'.$_REQUEST['bid'].'"');
-  $res = $scon->query('DELETE FROM boards WHERE id="'.$_REQUEST['bid'].'"');
+  $scon->query('INSERT INTO archive SELECT * FROM cards WHERE board="'.$_GET['bid'].'"');
+  $scon->query('DELETE FROM cards WHERE board="'.$_GET['bid'].'"');
+  $scon->query('DELETE FROM lists WHERE board="'.$_GET['bid'].'"');
+  $res = $scon->query('DELETE FROM boards WHERE id="'.$_GET['bid'].'"');
   if(!$res) http_response_code(404);
 }
 
 
 function export() { //Export Board
   global $scon;
-  $res = $scon->query('SELECT * FROM boards WHERE id="'.$_REQUEST['bid'].'"');
+  $res = $scon->query('SELECT * FROM boards WHERE id="'.$_GET['bid'].'"');
   if(empty($res) || mysqli_num_rows($res) !== 1) {
     http_response_code(404);
     return;
   }
   $data = (object)mysqli_fetch_assoc($res);
-  $resL = $scon->query('SELECT id,ordr,name FROM lists WHERE board="'.$_REQUEST['bid'].'" ORDER BY ordr asc');
-  $resC = $scon->query('SELECT list,id,parent,title,tags,color,cdate,mdate,description FROM cards WHERE board="'.$_REQUEST['bid'].'"');
+  $resL = $scon->query('SELECT id,ordr,name FROM lists WHERE board="'.$_GET['bid'].'" ORDER BY ordr asc');
+  $resC = $scon->query('SELECT list,id,parent,title,tags,color,cdate,mdate,description FROM cards WHERE board="'.$_GET['bid'].'"');
   $rowsL = mysqli_fetch_all($resL, MYSQLI_ASSOC);
   $rowsC = mysqli_fetch_all($resC, MYSQLI_ASSOC);
   $data->lists = $rowsL;
@@ -335,37 +346,63 @@ function import() { //Import Board
 }
 
 
+function cleanup($boardID) {
+  global $scon;
+  $scon->query('DELETE FROM cards WHERE board="'.$boardID.'"');
+  $scon->query('DELETE FROM lists WHERE board="'.$boardID.'"');
+  $scon->query('DELETE FROM boards WHERE id="'.$boardID.'"');
+  http_response_code(500);
+}
+
+
 function importTellor($data) { //Import Tellor
   global $scon;
-  $res = $scon->query('INSERT INTO boards(id,name,bgimg) VALUES("'.$data->id.'","'.$data->name.'","'.$data->bgimg.'")');
-  if(!$res) {http_response_code(500); return;}
+  $bid = $data->id;
+  $sq = $scon->prepare('INSERT INTO boards(id,name,bgimg) VALUES(?,?,?)');
+  $sq->bind_param('sss', $bid, $data->name, $data->bgimg);
+  $err = $sq->execute();
+  if(!$err) {
+    $bid = idGen32();
+    $err = $sq->execute();
+    if(!$err) {http_response_code(500); return;}
+  }
 
   $sq = $scon->prepare('INSERT INTO lists(board,id,ordr,name) VALUES(?,?,?,?)');
   foreach($data->lists as $list) {
-    $sq->bind_param('ssssi', $data->id, $list->id, $list->ordr, $list->name);
-    $sq->execute();
+    $sq->bind_param('ssis', $bid, $list->id, $list->ordr, $list->name);
+    $err = $sq->execute();
+    if(!$err) { //abort and rollback
+      cleanup($bid);
+      return;
+    }
   }
   $sq->close();
   $sq = $scon->prepare('INSERT INTO cards VALUES(?,?,?,?,?,?,?,?,?,?)');
   foreach($data->cards as $card) {
-    $sq->bind_param('ssssssssss', $data->id, $card->list, $card->id, $card->parent, $card->title, $card->tags, $card->color, $card->cdate, $card->mdate, $card->description);
-    $sq->execute();
+    $sq->bind_param('ssssssssss', $bid, $card->list, $card->id, $card->parent, $card->title, $card->tags, $card->color, $card->cdate, $card->mdate, $card->description);
+    $err = $sq->execute();
+    if(!$err) { //abort and rollback
+      cleanup($bid);
+      return;
+    }
   }
   $sq->close();
-  echo $data->id;
+  echo $bid;
 }
 
 
 function importTrello($data) { //Import Trello
   global $scon;
-  $colorCodes = array("black" => "#000", "silver" => "#BBB", "gray" => "#888", "white" => "#FFF", "maroon" => "#900", "red" => "#F00", "purple" => "#808", "fuchsia" => "#F0F", "green" => "#080", "lime" => "#0F0", "olive" => "#880", "yellow" => "#FF0", "navy" => "#008", "blue" => "#00F", "teal" => "#088", "aqua" => "#0FF");
+  $colorCodes = array("black" => "#000", "silver" => "#BBB", "gray" => "#888", "white" => "#FFF", "maroon" => "800", "red" => "#F00", "orange" => "#F80", "pink" => "#F8F", "purple" => "#808", "fuchsia" => "#F0F", "green" => "#080", "lime" => "#0F0", "olive" => "#880", "yellow" => "#FF0", "navy" => "#008", "blue" => "#00F", "teal" => "#088", "aqua" => "#0FF", "sky" => "#88F");
 
   $bid = idGen32();
-  $boardName = str_replace(['\\','"','<','\n'], '', $data->name);
-  $res = $scon->query('INSERT INTO boards(id,name,bgimg) VALUES("'.$bid.'","'.$boardName.'","'.$data->perfs->backgroundImage.'")');
-  if(!$res) {http_response_code(500); return;}
+  $boardName = str_replace(["\r","\n"], '', trim($data->name));
+  $sq = $scon->prepare('INSERT INTO boards(id,name,bgimg) VALUES(?,?,?)');
+  $sq->bind_param('sss', $bid, $boardName, $data->prefs->backgroundImage);
+  $err = $sq->execute();
+  if(!$err) {http_response_code(500); return;}
 
-  usort($data->cards, function($a, $b) {return $a->pos - $b->pos;});
+  usort($data->cards, function($a, $b) {return $a->pos <=> $b->pos;});
 
   $sqlCards = $scon->prepare('INSERT INTO cards VALUES(?,?,?,?,?,?,null,default,?,?)');
   $sqlLists = $scon->prepare('INSERT INTO lists(board,id,ordr,name) VALUES(?,?,?,?)');
@@ -373,8 +410,12 @@ function importTrello($data) { //Import Trello
   foreach($data->lists as $list) {
     if($list->closed) continue;
     $lid = idGen32();
-    $sqlLists->bind_param('sssis', $bid, $lid, $list->pos, $list->name);
-    $sqlLists->execute();
+    $sqlLists->bind_param('ssis', $bid, $lid, $list->pos, $list->name);
+    $err = $sqlLists->execute();
+    if(!$err) { //abort and rollback
+      cleanup($bid);
+      return;
+    }
 
     $pid = "0";
     foreach($data->cards as $card) {
@@ -384,7 +425,7 @@ function importTrello($data) { //Import Trello
       $tags = "";
       foreach($card->labels as $label) { //tags
         if(empty($label->color)) continue;
-        if(str_starts_with($label->color, '#'))
+        if(strpos($label->color, '#') === 0)
           $tag = substr($label->color, 1);
         else
           $tag = $colorCodes[$label->color];
@@ -392,9 +433,14 @@ function importTrello($data) { //Import Trello
           $tags .= $tag . ' ';
       }
       $tags = trim($tags);
+      $dateLastActivity = date('Y-m-d H:i:s', strtotime($card->dateLastActivity));
 
-      $sqlCards->bind_param('ssssssss', $bid, $lid, $cid, $pid, $card->name, $tags, $card->dateLastActivity, $card->desc);
-      $sqlCards->execute();
+      $sqlCards->bind_param('ssssssss', $bid, $lid, $cid, $pid, $card->name, $tags, $dateLastActivity, $card->desc);
+      $err = $sqlCards->execute();
+      if(!$err) { //abort and rollback
+        cleanup($bid);
+        return;
+      }
       $pid = $cid;
     }
   }
